@@ -1,18 +1,9 @@
-const corsHeaders = {
-  'Access-Control-Allow-Origin': '*',
-  'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
-  'Access-Control-Allow-Headers': 'Content-Type',
-  'Content-Type': 'application/json'
-};
-
-export async function onRequestOptions() {
-  return new Response(null, { status: 204, headers: corsHeaders });
-}
+import { jsonResponse } from "./_auth.js";
 
 export async function onRequestGet({ env }) {
   try {
     const { results } = await env.DB.prepare(
-      'SELECT artwork_id, likes, loves FROM artwork_reactions'
+      "SELECT artwork_id, likes, loves FROM artwork_reactions"
     ).all();
 
     const map = {};
@@ -23,15 +14,9 @@ export async function onRequestGet({ env }) {
       };
     }
 
-    return new Response(JSON.stringify({ ok: true, reactions: map }), {
-      status: 200,
-      headers: corsHeaders
-    });
+    return jsonResponse({ ok: true, reactions: map });
   } catch (err) {
-    return new Response(JSON.stringify({ ok: false, error: err.message }), {
-      status: 500,
-      headers: corsHeaders
-    });
+    return jsonResponse({ ok: false, error: err.message }, 500);
   }
 }
 
@@ -40,49 +25,40 @@ export async function onRequestPost({ request, env }) {
     const body = await request.json();
     const { artworkId, type, action } = body;
 
-    if (!artworkId || !['like', 'love'].includes(type) || !['add', 'remove'].includes(action)) {
-      return new Response(JSON.stringify({ ok: false, error: 'Invalid payload' }), {
-        status: 400,
-        headers: corsHeaders
-      });
+    if (!artworkId || !["like", "love"].includes(type) || !["add", "remove"].includes(action)) {
+      return jsonResponse({ ok: false, error: "Invalid payload" }, 400);
     }
 
-    const delta = action === 'add' ? 1 : -1;
-    const likeDelta = type === 'like' ? delta : 0;
-    const loveDelta = type === 'love' ? delta : 0;
-    const initLikes = type === 'like' && action === 'add' ? 1 : 0;
-    const initLoves = type === 'love' && action === 'add' ? 1 : 0;
+    const delta = action === "add" ? 1 : -1;
+    const likeDelta = type === "like" ? delta : 0;
+    const loveDelta = type === "love" ? delta : 0;
+    const initLikes = type === "like" && action === "add" ? 1 : 0;
+    const initLoves = type === "love" && action === "add" ? 1 : 0;
 
     await env.DB.prepare(`
       INSERT INTO artwork_reactions (artwork_id, likes, loves, updated_at)
-      VALUES (?1, ?2, ?3, datetime('now'))
+      VALUES (?1, ?2, ?3, CURRENT_TIMESTAMP)
       ON CONFLICT(artwork_id) DO UPDATE SET
         likes = MAX(0, artwork_reactions.likes + ?4),
         loves = MAX(0, artwork_reactions.loves + ?5),
-        updated_at = datetime('now')
+        updated_at = CURRENT_TIMESTAMP
     `)
       .bind(artworkId, initLikes, initLoves, likeDelta, loveDelta)
       .run();
 
     const updated = await env.DB.prepare(
-      'SELECT likes, loves FROM artwork_reactions WHERE artwork_id = ?1'
+      "SELECT likes, loves FROM artwork_reactions WHERE artwork_id = ?1"
     )
       .bind(artworkId)
       .first();
 
-    return new Response(
-      JSON.stringify({
-        ok: true,
-        artworkId,
-        likes: Number(updated?.likes || 0),
-        loves: Number(updated?.loves || 0)
-      }),
-      { status: 200, headers: corsHeaders }
-    );
-  } catch (err) {
-    return new Response(JSON.stringify({ ok: false, error: err.message }), {
-      status: 500,
-      headers: corsHeaders
+    return jsonResponse({
+      ok: true,
+      artworkId,
+      likes: Number(updated?.likes || 0),
+      loves: Number(updated?.loves || 0)
     });
+  } catch (err) {
+    return jsonResponse({ ok: false, error: err.message }, 500);
   }
 }
