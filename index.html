@@ -5740,20 +5740,34 @@ function openWallPreviewById(id) {
  : `<p class="opacity-60">No traffic source data yet.</p>`;
  }
 
- if (topArtEl) {
- const fallbackArtList = visitorActivityData.topArtworks.map(a => [
- parseVisitorMetadataFromRow({ item_name: a.item_name }).cleanItem,
- Number(a.views || 0)
+ try {
+ const [res, reactRes] = await Promise.all([
+   fetch(API_ENDPOINTS.activity, {
+     headers: getAdminAuthHeaders(),
+     cache: 'no-store'
+   }),
+   fetch('/api/reactions', { cache: 'no-store' }).catch(() => null)
  ]);
- const displayArtList = sortedArtworks.length ? sortedArtworks : fallbackArtList;
- topArtEl.innerHTML = displayArtList.length
- ? displayArtList.map(([title, views], i) =>
- `<div class="flex justify-between py-0.5 border-b border-[#A69076]/10 last:border-0">
- <span class="truncate pr-2">${i + 1}. ${escapeHTML(title)}</span>
- <span class="font-medium text-[#9C8265] dark:text-[#D4B483] flex-shrink-0">${views} views</span>
- </div>`
- ).join('')
- : `<p class="opacity-60">No artwork view events yet.</p>`;
+ const data = await res.json();
+ if (!res.ok || !data.ok) {
+ throw new Error(data.error || `HTTP ${res.status}`);
+ }
+ if (reactRes && reactRes.ok) {
+   const reactData = await reactRes.json();
+   if (reactData.ok && reactData.reactions) {
+     globalReactionsMap = reactData.reactions;
+   }
+ }
+ visitorActivityData = {
+ logs: data.logs || [],
+ topArtworks: data.topArtworks || [],
+ topCountries: data.topCountries || []
+ };
+ } catch (err) {
+ if (listEl) {
+ listEl.innerHTML = `<p class="text-xs text-red-600 py-3 text-center">${escapeHTML(err.message || 'Unable to load visitor logs')}</p>`;
+ }
+ return;
  }
 
  if (topCountryEl) {
