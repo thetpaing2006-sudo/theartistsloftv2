@@ -5740,34 +5740,68 @@ function openWallPreviewById(id) {
  : `<p class="opacity-60">No traffic source data yet.</p>`;
  }
 
- try {
- const [res, reactRes] = await Promise.all([
-   fetch(API_ENDPOINTS.activity, {
-     headers: getAdminAuthHeaders(),
-     cache: 'no-store'
-   }),
-   fetch('/api/reactions', { cache: 'no-store' }).catch(() => null)
- ]);
- const data = await res.json();
- if (!res.ok || !data.ok) {
- throw new Error(data.error || `HTTP ${res.status}`);
- }
- if (reactRes && reactRes.ok) {
-   const reactData = await reactRes.json();
-   if (reactData.ok && reactData.reactions) {
-     globalReactionsMap = reactData.reactions;
+ if (topArtEl) {
+   try {
+     const fallbackArtList = (visitorActivityData.topArtworks || []).map(a => [
+       parseVisitorMetadataFromRow({ item_name: a.item_name }).cleanItem,
+       Number(a.views || 0)
+     ]);
+     const displayArtList = sortedArtworks.length ? sortedArtworks : fallbackArtList;
+     const reactionsObj = window.globalReactionsMap || {};
+
+     let totalAllLikes = 0;
+     let totalAllLoves = 0;
+     Object.values(reactionsObj).forEach(r => {
+       totalAllLikes += Number(r.likes || 0);
+       totalAllLoves += Number(r.loves || 0);
+     });
+
+     const viewMap = new Map(displayArtList);
+     (typeof artworks !== 'undefined' && Array.isArray(artworks) ? artworks : []).forEach(art => {
+       const r = reactionsObj[art.id];
+       if (r && (r.likes > 0 || r.loves > 0) && !viewMap.has(art.title)) {
+         viewMap.set(art.title, 0);
+       }
+     });
+
+     const mergedArtList = Array.from(viewMap.entries()).map(([title, views]) => {
+       const matchedArt = (typeof artworks !== 'undefined' && Array.isArray(artworks) ? artworks : []).find(a => a.title === title);
+       const r = matchedArt ? (reactionsObj[matchedArt.id] || { likes: 0, loves: 0 }) : { likes: 0, loves: 0 };
+       return {
+         title,
+         views,
+         likes: Number(r.likes || 0),
+         loves: Number(r.loves || 0)
+       };
+     }).sort((a, b) => (b.views + b.likes + b.loves) - (a.views + a.likes + a.loves));
+
+     const reactionSummaryBanner = `
+       <div class="flex items-center justify-between px-2.5 py-1.5 mb-2 rounded-lg bg-[#9C8265]/12 dark:bg-[#D4B483]/12 border border-[#9C8265]/25 dark:border-[#D4B483]/25 text-[11px]">
+         <span class="uppercase tracking-wider font-medium text-[#26231F]/80 dark:text-[#EDE7DA]/80">Total Gallery Reactions</span>
+         <span class="font-serif font-medium text-[#26231F] dark:text-[#EDE7DA]">
+           <span class="text-[#8C6D46] dark:text-[#D4B483]">✦ ${totalAllLikes}</span>
+           <span class="mx-1.5 opacity-40">•</span>
+           <span class="text-[#9E3B33] dark:text-[#D98A82]">♡ ${totalAllLoves}</span>
+         </span>
+       </div>
+     `;
+
+     topArtEl.innerHTML = reactionSummaryBanner + (mergedArtList.length
+       ? mergedArtList.map((item, i) =>
+         `<div class="flex items-center justify-between py-1 border-b border-[#A69076]/10 last:border-0 gap-2">
+           <span class="truncate pr-1">${i + 1}. ${escapeHTML(item.title)}</span>
+           <span class="font-medium flex-shrink-0 flex items-center gap-2 text-[11px]">
+             <span class="text-[#8C6D46] dark:text-[#D4B483]" title="Appreciations">✦ ${item.likes}</span>
+             <span class="text-[#9E3B33] dark:text-[#D98A82]" title="Loves">♡ ${item.loves}</span>
+             <span class="text-[#9C8265] dark:text-[#D4B483] opacity-75">(${item.views} views)</span>
+           </span>
+         </div>`
+       ).join('')
+       : `<p class="opacity-60">No artwork view or reaction events yet.</p>`);
+   } catch (artRenderErr) {
+     console.error('Top artworks render error:', artRenderErr);
+     topArtEl.innerHTML = `<p class="text-xs text-red-500">Error: ${escapeHTML(artRenderErr.message)}</p>`;
    }
- }
- visitorActivityData = {
- logs: data.logs || [],
- topArtworks: data.topArtworks || [],
- topCountries: data.topCountries || []
- };
- } catch (err) {
- if (listEl) {
- listEl.innerHTML = `<p class="text-xs text-red-600 py-3 text-center">${escapeHTML(err.message || 'Unable to load visitor logs')}</p>`;
- }
- return;
  }
 
  if (topCountryEl) {
@@ -7225,7 +7259,7 @@ function openWallPreviewById(id) {
 
  // ==================== CLASSIC GALLERY REACTIONS (CLOUDFLARE D1 SYNC) ====================
  const USER_REACTIONS_KEY = 'tal_user_reacted_v1';
- let globalReactionsMap = {};
+window.globalReactionsMap = window.globalReactionsMap || {};
 
  function getUserReactedState() {
    try {
