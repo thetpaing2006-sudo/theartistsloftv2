@@ -104,6 +104,7 @@ async function handle(context) {
         body: JSON.stringify({
           secret: env.APPS_SCRIPT_SECRET,
           to: row.email,
+          guestName: row.name,
           subject: "Re: Your inquiry \u2014 The Artist's Loft",
           body: text,
           original: row.message
