@@ -1,78 +1,115 @@
 /**
  * Cloudflare Pages Function: /api/contact
- * Keeps WEB3FORMS_ACCESS_KEY completely hidden on the server side (never exposed in browser Inspect).
+ * 1) Saves every inquiry into D1 (so it shows in the admin "Inquiries" inbox)
+ * 2) Also emails via Web3Forms (key stays hidden on the server)
  */
+const json = (obj, status = 200) =>
+  new Response(JSON.stringify(obj), { status, headers: { "Content-Type": "application/json" } });
+
+// Find the D1 binding automatically (DB, D1, or whatever name you used)
+function getDb(env) {
+  if (env.DB && typeof env.DB.prepare === "function") return env.DB;
+  for (const k of Object.keys(env)) {
+    if (env[k] && typeof env[k].prepare === "function") return env[k];
+  }
+  return null;
+}
+
+async function ensureTable(db) {
+  await db.prepare(
+    `CREATE TABLE IF NOT EXISTS inquiries (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      name TEXT NOT NULL,
+      email TEXT NOT NULL,
+      message TEXT NOT NULL,
+      is_read INTEGER NOT NULL DEFAULT 0,
+      mail_status TEXT,
+      created_at TEXT NOT NULL DEFAULT (datetime('now'))
+    )`
+  ).run();
+}
+
 export async function onRequestPost(context) {
   const { request, env } = context;
 
-  // Enforce same-origin / allowed origin check
   const origin = request.headers.get("Origin") || "";
   const host = request.headers.get("Host") || "";
   if (origin && host && !origin.includes(host)) {
-    return new Response(JSON.stringify({ success: false, message: "Unauthorized origin." }), {
-      status: 403,
-      headers: { "Content-Type": "application/json" }
-    });
+    return json({ success: false, message: "Unauthorized origin." }, 403);
   }
 
   try {
     const body = await request.json();
 
-    // Honeypot spam trap check
-    if (body.botcheck) {
-      return new Response(JSON.stringify({ success: true }), {
-        status: 200,
-        headers: { "Content-Type": "application/json" }
-      });
-    }
+    if (body.botcheck) return json({ success: true });
 
     const name = String(body.name || "").trim().slice(0, 120);
     const email = String(body.email || "").trim().slice(0, 160);
     const message = String(body.message || "").trim().slice(0, 3000);
 
     if (!name || !email || !message) {
-      return new Response(JSON.stringify({ success: false, message: "All fields are required." }), {
-        status: 400,
-        headers: { "Content-Type": "application/json" }
-      });
+      return json({ success: false, message: "All fields are required." }, 400);
     }
 
+    // ---- 1) Save to D1 first, so nothing is ever lost ----
+    let savedId = null;
+    const db = getDb(env);
+    if (db) {
+      try {
+        await ensureTable(db);
+        const r = await db
+          .prepare("INSERT INTO inquiries (name, email, message) VALUES (?, ?, ?)")
+          .bind(name, email, message)
+          .run();
+        savedId = r.meta && r.meta.last_row_id;
+      } catch (e) {
+        console.error("Inquiry D1 save failed:", e && e.message);
+      }
+    }
+
+    // ---- 2) Email via Web3Forms ----
+    let mailOk = false;
+    let mailMsg = "Delivery failed.";
     const accessKey = env.WEB3FORMS_ACCESS_KEY;
     if (!accessKey) {
-      return new Response(JSON.stringify({ success: false, message: "Server mail key not configured." }), {
-        status: 500,
-        headers: { "Content-Type": "application/json" }
-      });
+      mailMsg = "Server mail key not configured.";
+    } else {
+      try {
+        const web3Res = await fetch("https://api.web3forms.com/submit", {
+          method: "POST",
+          headers: { "Content-Type": "application/json", Accept: "application/json" },
+          body: JSON.stringify({
+            access_key: accessKey,
+            subject: `New Inquiry — The Artist's Loft (${name})`,
+            from_name: "The Artist's Loft Gallery",
+            name,
+            email,
+            message
+          })
+        });
+        const data = await web3Res.json();
+        mailOk = Boolean(data.success);
+        if (!mailOk) mailMsg = data.message || mailMsg;
+      } catch (e) {
+        mailMsg = "Mail service unreachable.";
+      }
     }
 
-    const web3Res = await fetch("https://api.web3forms.com/submit", {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        "Accept": "application/json"
-      },
-      body: JSON.stringify({
-        access_key: accessKey,
-        subject: `New Inquiry — The Artist's Loft (${name})`,
-        from_name: "The Artist's Loft Gallery",
-        name,
-        email,
-        message
-      })
-    });
+    if (savedId !== null && db) {
+      try {
+        await db
+          .prepare("UPDATE inquiries SET mail_status = ? WHERE id = ?")
+          .bind(mailOk ? "sent" : "failed: " + mailMsg.slice(0, 120), savedId)
+          .run();
+      } catch (e) {}
+    }
 
-    const data = await web3Res.json();
-    return new Response(JSON.stringify({
-      success: Boolean(data.success),
-      message: data.success ? "Message sent." : (data.message || "Delivery failed.")
-    }), {
-      status: data.success ? 200 : 400,
-      headers: { "Content-Type": "application/json" }
-    });
+    // Success if EITHER the inbox save or the email worked
+    if (savedId !== null || mailOk) {
+      return json({ success: true, message: "Message sent." });
+    }
+    return json({ success: false, message: mailMsg }, 400);
   } catch (err) {
-    return new Response(JSON.stringify({ success: false, message: "Invalid request." }), {
-      status: 400,
-      headers: { "Content-Type": "application/json" }
-    });
+    return json({ success: false, message: "Invalid request." }, 400);
   }
 }

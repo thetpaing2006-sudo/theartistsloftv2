@@ -1414,6 +1414,9 @@ z-index: 12;
  <button type="button" onclick="switchAdminTab('salon')" id="admin-tab-btn-salon" class="admin-tab-btn px-4 py-2 rounded-full text-xs uppercase tracking-[0.16em] font-medium border border-[#A69076]/40 text-[#2C2C2C]/75 dark:text-[#EDE7DA]/75 hover:border-[#2C2C2C]">
  VIP Salon (<span id="admin-salon-member-count">0</span>)
  </button>
+ <button type="button" onclick="switchAdminTab('inquiries')" id="admin-tab-btn-inquiries" class="admin-tab-btn px-4 py-2 rounded-full text-xs uppercase tracking-[0.16em] font-medium border border-[#A69076]/40 text-[#2C2C2C]/75 dark:text-[#EDE7DA]/75 hover:border-[#2C2C2C]">
+ Inquiries <span id="admin-inquiry-unread" class="hidden ml-1 px-1.5 py-0.5 rounded-full bg-red-600 text-white text-[10px] leading-none">0</span>
+ </button>
  <button type="button" onclick="switchAdminTab('visitors')" id="admin-tab-btn-visitors" class="admin-tab-btn px-4 py-2 rounded-full text-xs uppercase tracking-[0.16em] font-medium border border-[#A69076]/40 text-[#2C2C2C]/75 dark:text-[#EDE7DA]/75 hover:border-[#2C2C2C]">
  Visitors (30d)
  </button>
@@ -1981,6 +1984,23 @@ z-index: 12;
  </div>
 
  <!-- ==================== ADMIN TAB 6: EDIT LOG ==================== -->
+ <!-- ==================== ADMIN TAB: INQUIRIES (INBOX) ==================== -->
+ <div id="admin-panel-inquiries" class="hidden space-y-5">
+ <div class="bg-white dark:bg-[#141210] p-6 rounded-2xl border border-[#A69076]/25 shadow-sm">
+ <div class="flex flex-wrap items-center justify-between gap-3 mb-5">
+ <div>
+ <h4 class="font-serif text-xl">Inquiry Inbox</h4>
+ <p class="text-xs text-[#2C2C2C]/60 dark:text-[#EDE7DA]/60">Every Private Viewing &amp; Price Inquiry is saved here in Cloudflare D1, even if the email fails.</p>
+ </div>
+ <div class="flex flex-wrap gap-2">
+ <button type="button" onclick="loadInquiries()" class="px-4 py-2 rounded-xl border border-[#A69076] dark:border-[#D4B483]/50 hover:bg-[#A69076] hover:text-white text-xs uppercase tracking-wider transition-colors">Refresh</button>
+ <button type="button" onclick="markAllInquiriesRead()" class="px-4 py-2 rounded-xl bg-[#2C2C2C] dark:bg-[#D4B483] text-[#FAF9F6] dark:text-[#12110F] hover:bg-[#A69076] text-xs uppercase tracking-wider transition-colors">Mark all read</button>
+ </div>
+ </div>
+ <div id="admin-inquiries-list" class="space-y-2 max-h-[480px] overflow-y-auto pr-1"></div>
+ </div>
+ </div>
+
  <div id="admin-panel-logs" class="hidden space-y-5">
  <div class="bg-white dark:bg-[#141210] p-6 rounded-2xl border border-[#A69076]/25 shadow-sm">
  <div class="flex flex-wrap items-center justify-between gap-3 mb-5">
@@ -2791,6 +2811,114 @@ async function syncBackdropFromGallery() {
  headers: getAdminAuthHeaders({ 'Content-Type': 'application/json' }),
  body: JSON.stringify(entry)
  });
+ } catch (e) {}
+ }
+
+ // ==================== ADMIN INQUIRY INBOX ====================
+ let adminInquiries = [];
+
+ function inqEsc(s) {
+ return String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+ }
+
+ function updateInquiryBadge() {
+ const badge = document.getElementById('admin-inquiry-unread');
+ if (!badge) return;
+ const n = adminInquiries.filter(i => !i.is_read).length;
+ badge.textContent = n;
+ badge.classList.toggle('hidden', n === 0);
+ }
+
+ async function loadInquiries(silent = false) {
+ if (!getSavedAdminToken()) return;
+ try {
+ const res = await fetch('/api/inquiries', { headers: getAdminAuthHeaders(), cache: 'no-store' });
+ const data = await res.json().catch(() => ({}));
+ if (!res.ok || !data.ok) throw new Error(data.message || 'Unable to load inquiries.');
+ adminInquiries = Array.isArray(data.inquiries) ? data.inquiries : [];
+ updateInquiryBadge();
+ renderInquiriesList();
+ } catch (e) {
+ if (!silent) {
+ const list = document.getElementById('admin-inquiries-list');
+ if (list) list.innerHTML = '<p class="text-xs text-red-600 py-4">' + inqEsc(e.message || 'Unable to load inquiries.') + '</p>';
+ }
+ }
+ }
+
+ function renderInquiriesList() {
+ const list = document.getElementById('admin-inquiries-list');
+ if (!list) return;
+ if (!adminInquiries.length) {
+ list.innerHTML = '<p class="text-xs text-[#2C2C2C]/60 dark:text-[#EDE7DA]/60 py-6 text-center">No inquiries yet.</p>';
+ return;
+ }
+ list.innerHTML = adminInquiries.map(i => {
+ const unread = !i.is_read;
+ const when = i.created_at ? new Date(String(i.created_at).replace(' ', 'T') + 'Z').toLocaleString() : '';
+ const mailBad = i.mail_status && String(i.mail_status).startsWith('failed');
+ return '<details class="group rounded-xl border ' + (unread ? 'border-[#D4B483] bg-[#D4B483]/10' : 'border-[#A69076]/25') + '" ontoggle="if(this.open) markInquiryRead(' + i.id + ')">' +
+ '<summary class="cursor-pointer list-none px-4 py-3 flex items-center gap-3">' +
+ '<span class="w-2 h-2 rounded-full flex-shrink-0 ' + (unread ? 'bg-red-600' : 'bg-transparent') + '"></span>' +
+ '<span class="flex-1 min-w-0"><span class="block text-sm ' + (unread ? 'font-semibold' : '') + ' truncate">' + inqEsc(i.name) + ' <span class="font-normal text-[#2C2C2C]/55 dark:text-[#EDE7DA]/55">&lt;' + inqEsc(i.email) + '&gt;</span></span>' +
+ '<span class="block text-xs text-[#2C2C2C]/60 dark:text-[#EDE7DA]/60 truncate">' + inqEsc(i.message) + '</span></span>' +
+ '<span class="text-[10px] text-[#2C2C2C]/50 dark:text-[#EDE7DA]/50 flex-shrink-0">' + inqEsc(when) + '</span>' +
+ '</summary>' +
+ '<div class="px-4 pb-4 pt-1 space-y-3 border-t border-[#A69076]/15">' +
+ '<p class="text-sm whitespace-pre-wrap break-words">' + inqEsc(i.message) + '</p>' +
+ (mailBad ? '<p class="text-[11px] text-amber-700 dark:text-amber-300">Email notification: ' + inqEsc(i.mail_status) + '</p>' : '') +
+ '<div class="flex flex-wrap gap-2">' +
+ '<a href="mailto:' + inqEsc(i.email) + '?subject=' + encodeURIComponent('Re: Your inquiry — The Artist\'s Loft') + '" class="px-3 py-1.5 rounded-lg bg-[#2C2C2C] dark:bg-[#D4B483] text-[#FAF9F6] dark:text-[#12110F] text-[11px] uppercase tracking-wider">Reply</a>' +
+ '<button type="button" onclick="toggleInquiryRead(' + i.id + ')" class="px-3 py-1.5 rounded-lg border border-[#A69076]/50 text-[11px] uppercase tracking-wider">' + (unread ? 'Mark read' : 'Mark unread') + '</button>' +
+ '<button type="button" onclick="deleteInquiry(' + i.id + ')" class="px-3 py-1.5 rounded-lg border border-red-400/50 text-red-600 text-[11px] uppercase tracking-wider">Delete</button>' +
+ '</div></div></details>';
+ }).join('');
+ }
+
+ async function setInquiryRead(id, isRead) {
+ const item = adminInquiries.find(i => i.id === id);
+ if (item) item.is_read = isRead ? 1 : 0;
+ updateInquiryBadge();
+ try {
+ await fetch('/api/inquiries', { method: 'PATCH', headers: getAdminAuthHeaders({ 'Content-Type': 'application/json' }), body: JSON.stringify({ id, is_read: isRead }) });
+ } catch (e) {}
+ }
+
+ async function markInquiryRead(id) {
+ const item = adminInquiries.find(i => i.id === id);
+ if (item && !item.is_read) {
+ await setInquiryRead(id, true);
+ // update dot/style without collapsing the opened item
+ const dot = document.querySelector('#admin-inquiries-list details[open] summary span');
+ if (dot) dot.className = 'w-2 h-2 rounded-full flex-shrink-0 bg-transparent';
+ }
+ }
+
+ async function toggleInquiryRead(id) {
+ const item = adminInquiries.find(i => i.id === id);
+ if (!item) return;
+ await setInquiryRead(id, !item.is_read);
+ renderInquiriesList();
+ }
+
+ async function markAllInquiriesRead() {
+ try {
+ await fetch('/api/inquiries', { method: 'PATCH', headers: getAdminAuthHeaders({ 'Content-Type': 'application/json' }), body: JSON.stringify({ action: 'mark_all_read' }) });
+ adminInquiries.forEach(i => { i.is_read = 1; });
+ updateInquiryBadge();
+ renderInquiriesList();
+ } catch (e) {}
+ }
+
+ async function deleteInquiry(id) {
+ if (!window.confirm('Delete this inquiry permanently?')) return;
+ try {
+ const res = await fetch('/api/inquiries?id=' + encodeURIComponent(id), { method: 'DELETE', headers: getAdminAuthHeaders() });
+ if (res.ok) {
+ adminInquiries = adminInquiries.filter(i => i.id !== id);
+ updateInquiryBadge();
+ renderInquiriesList();
+ }
  } catch (e) {}
  }
 
@@ -4926,7 +5054,7 @@ function openWallPreviewById(id) {
  // ==================== ADMIN CONSOLE LOGIC (CLOUDFLARE D1 + R2) ====================
  function switchAdminTab(tabName) {
  playSoftGalleryChime('select');
- ['artworks', 'artists', 'gallery', 'experience', 'backdrop', 'audio', 'salon', 'visitors', 'logs'].forEach(t => {
+ ['artworks', 'artists', 'gallery', 'experience', 'backdrop', 'audio', 'salon', 'inquiries', 'visitors', 'logs'].forEach(t => {
  const panel = document.getElementById('admin-panel-' + t);
  const btn = document.getElementById('admin-tab-btn-' + t);
  const isSelected = t === tabName;
@@ -4943,6 +5071,7 @@ function openWallPreviewById(id) {
  if (tabName === 'audio') renderAdminAudioManager();
  if (tabName === 'salon') { renderAdminSalonManager(); loadSalonAdminData(); }
  if (tabName === 'artists') renderAdminArtistsList();
+ if (tabName === 'inquiries') loadInquiries();
  if (tabName === 'visitors') loadVisitorActivityFromCloud();
  if (tabName === 'logs') {
  loadEditLogsFromCloud();
@@ -5175,6 +5304,7 @@ function openWallPreviewById(id) {
  renderAdminArtworksList();
  renderAdminArtistsList();
  renderAdminEditLogsList();
+ loadInquiries(true);
  populateGalleryAboutAdminForm();
  populateBackdropAdminUI();
  populateExperienceAdminUI();
