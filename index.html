@@ -2816,6 +2816,7 @@ async function syncBackdropFromGallery() {
 
  // ==================== ADMIN INQUIRY INBOX ====================
  let adminInquiries = [];
+ let inqOpenId = null;
 
  function inqEsc(s) {
  return String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -2857,22 +2858,73 @@ async function syncBackdropFromGallery() {
  const unread = !i.is_read;
  const when = i.created_at ? new Date(String(i.created_at).replace(' ', 'T') + 'Z').toLocaleString() : '';
  const mailBad = i.mail_status && String(i.mail_status).startsWith('failed');
- return '<details class="group rounded-xl border ' + (unread ? 'border-[#D4B483] bg-[#D4B483]/10' : 'border-[#A69076]/25') + '" ontoggle="if(this.open) markInquiryRead(' + i.id + ')">' +
+ return '<details' + (i.id === inqOpenId ? ' open' : '') + ' class="group rounded-xl border ' + (unread ? 'border-[#D4B483] bg-[#D4B483]/10' : 'border-[#A69076]/25') + '" ontoggle="inqToggled(' + i.id + ', this.open)">' +
  '<summary class="cursor-pointer list-none px-4 py-3 flex items-center gap-3">' +
  '<span class="w-2 h-2 rounded-full flex-shrink-0 ' + (unread ? 'bg-red-600' : 'bg-transparent') + '"></span>' +
  '<span class="flex-1 min-w-0"><span class="block text-sm ' + (unread ? 'font-semibold' : '') + ' truncate">' + inqEsc(i.name) + ' <span class="font-normal text-[#2C2C2C]/55 dark:text-[#EDE7DA]/55">&lt;' + inqEsc(i.email) + '&gt;</span></span>' +
  '<span class="block text-xs text-[#2C2C2C]/60 dark:text-[#EDE7DA]/60 truncate">' + inqEsc(i.message) + '</span></span>' +
+ (i.replied_at ? '<span class="px-2 py-0.5 rounded-full bg-emerald-600/15 text-emerald-700 dark:text-emerald-300 text-[10px] uppercase tracking-wider flex-shrink-0">Replied</span>' : '') +
  '<span class="text-[10px] text-[#2C2C2C]/50 dark:text-[#EDE7DA]/50 flex-shrink-0">' + inqEsc(when) + '</span>' +
  '</summary>' +
  '<div class="px-4 pb-4 pt-1 space-y-3 border-t border-[#A69076]/15">' +
  '<p class="text-sm whitespace-pre-wrap break-words">' + inqEsc(i.message) + '</p>' +
  (mailBad ? '<p class="text-[11px] text-amber-700 dark:text-amber-300">Email notification: ' + inqEsc(i.mail_status) + '</p>' : '') +
  '<div class="flex flex-wrap gap-2">' +
- '<a href="mailto:' + inqEsc(i.email) + '?subject=' + encodeURIComponent('Re: Your inquiry — The Artist\'s Loft') + '" class="px-3 py-1.5 rounded-lg bg-[#2C2C2C] dark:bg-[#D4B483] text-[#FAF9F6] dark:text-[#12110F] text-[11px] uppercase tracking-wider">Reply</a>' +
+ '<button type="button" onclick="toggleReplyBox(' + i.id + ')" class="px-3 py-1.5 rounded-lg bg-[#2C2C2C] dark:bg-[#D4B483] text-[#FAF9F6] dark:text-[#12110F] text-[11px] uppercase tracking-wider">' + (i.replied_at ? 'Reply again' : 'Reply') + '</button>' +
  '<button type="button" onclick="toggleInquiryRead(' + i.id + ')" class="px-3 py-1.5 rounded-lg border border-[#A69076]/50 text-[11px] uppercase tracking-wider">' + (unread ? 'Mark read' : 'Mark unread') + '</button>' +
  '<button type="button" onclick="deleteInquiry(' + i.id + ')" class="px-3 py-1.5 rounded-lg border border-red-400/50 text-red-600 text-[11px] uppercase tracking-wider">Delete</button>' +
- '</div></div></details>';
+ '</div>' +
+ (i.replied_at ? '<div class="p-3 rounded-lg bg-emerald-600/10 border border-emerald-600/25"><p class="text-[10px] uppercase tracking-wider text-emerald-700 dark:text-emerald-300 mb-1">Your reply · ' + inqEsc(new Date(String(i.replied_at).replace(' ', 'T') + 'Z').toLocaleString()) + '</p><p class="text-sm whitespace-pre-wrap break-words">' + inqEsc(i.reply_text || '') + '</p></div>' : '') +
+ '<div id="inq-reply-box-' + i.id + '" class="hidden space-y-2">' +
+ '<p class="text-[11px] text-[#2C2C2C]/60 dark:text-[#EDE7DA]/60">To: ' + inqEsc(i.email) + '</p>' +
+ '<textarea id="inq-reply-text-' + i.id + '" rows="5" maxlength="5000" placeholder="Write your reply..." class="w-full px-3 py-2 rounded-xl border border-[#A69076]/40 bg-white/80 dark:bg-[#12110F]/90 text-sm outline-none focus:border-[#D4B483] resize-y"></textarea>' +
+ '<div class="flex items-center gap-3"><button type="button" id="inq-reply-send-' + i.id + '" onclick="sendInquiryReply(' + i.id + ')" class="px-4 py-2 rounded-lg bg-[#D4B483] text-[#12110F] text-[11px] uppercase tracking-wider font-medium">Send reply</button>' +
+ '<span id="inq-reply-msg-' + i.id + '" class="text-xs"></span></div>' +
+ '</div>' +
+ '</div></details>';
  }).join('');
+ }
+
+ function inqToggled(id, isOpen) {
+ if (isOpen) { inqOpenId = id; markInquiryRead(id); }
+ else if (inqOpenId === id) { inqOpenId = null; }
+ }
+
+ function toggleReplyBox(id) {
+ const box = document.getElementById('inq-reply-box-' + id);
+ if (!box) return;
+ box.classList.toggle('hidden');
+ if (!box.classList.contains('hidden')) {
+ const ta = document.getElementById('inq-reply-text-' + id);
+ if (ta) ta.focus();
+ }
+ }
+
+ async function sendInquiryReply(id) {
+ const ta = document.getElementById('inq-reply-text-' + id);
+ const btn = document.getElementById('inq-reply-send-' + id);
+ const msg = document.getElementById('inq-reply-msg-' + id);
+ const text = ta ? ta.value.trim() : '';
+ if (!text) { if (msg) { msg.textContent = 'Please write a reply first.'; msg.className = 'text-xs text-red-600'; } return; }
+ if (btn) { btn.disabled = true; btn.textContent = 'Sending...'; }
+ if (msg) { msg.textContent = ''; }
+ try {
+ const res = await fetch('/api/inquiries', {
+ method: 'POST',
+ headers: getAdminAuthHeaders({ 'Content-Type': 'application/json' }),
+ body: JSON.stringify({ action: 'reply', id, text })
+ });
+ const data = await res.json().catch(() => ({}));
+ if (!res.ok || !data.ok) throw new Error(data.message || 'Unable to send reply.');
+ const item = adminInquiries.find(i => i.id === id);
+ if (item) { item.replied_at = new Date().toISOString().slice(0, 19).replace('T', ' '); item.reply_text = text; item.is_read = 1; }
+ inqOpenId = id;
+ updateInquiryBadge();
+ renderInquiriesList();
+ } catch (e) {
+ if (msg) { msg.textContent = e.message || 'Unable to send reply.'; msg.className = 'text-xs text-red-600'; }
+ if (btn) { btn.disabled = false; btn.textContent = 'Send reply'; }
+ }
  }
 
  async function setInquiryRead(id, isRead) {
