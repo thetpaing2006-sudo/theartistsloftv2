@@ -1,6 +1,4 @@
 import { isAuthorized, jsonResponse } from "./_auth.js";
-import { ensureSchema } from "./_schema.js";
-import { resolveVisitorId, vidCookie } from "./_visitor.js";
 
 function detectDevice(ua = "") {
   return /mobile|android|iphone|ipad|ipod/i.test(ua) ? "Mobile" : "Desktop";
@@ -42,9 +40,9 @@ function buildReadableMonthlyEmail(logs, cutoffLabel) {
     .map(([code, count]) => `${code}: ${count}`)
     .join(", ") || "N/A";
 
-  const csvHeader = "Timestamp (UTC),Event,Item,Country,Device,Visitor,Source";
+  const csvHeader = "Timestamp (UTC),Event,Item,Country,Device";
   const csvRows = logs.map((r) =>
-    [r.timestamp, r.event_type, r.item_name || "-", r.country || "XX", r.device || "Desktop", r.visitor_id || "-", r.source || "-"]
+    [r.timestamp, r.event_type, r.item_name || "-", r.country || "XX", r.device || "Desktop"]
       .map((v) => `"${String(v).replace(/"/g, '""')}"`)
       .join(",")
   );
@@ -82,8 +80,8 @@ async function archiveAndPurgeOldLogs(env, forceNow = false) {
   }
 
   const query = forceNow
-    ? "SELECT id, timestamp, event_type, item_name, country, device, visitor_id, source FROM visitor_logs ORDER BY timestamp ASC LIMIT 1000"
-    : "SELECT id, timestamp, event_type, item_name, country, device, visitor_id, source FROM visitor_logs WHERE timestamp < datetime('now', '-30 days') ORDER BY timestamp ASC LIMIT 1000";
+    ? "SELECT id, timestamp, event_type, item_name, country, device FROM visitor_logs ORDER BY timestamp ASC LIMIT 1000"
+    : "SELECT id, timestamp, event_type, item_name, country, device FROM visitor_logs WHERE timestamp < datetime('now', '-30 days') ORDER BY timestamp ASC LIMIT 1000";
 
   const oldLogsRes = await env.DB.prepare(query).all();
   const logs = oldLogsRes.results || [];
@@ -134,7 +132,6 @@ export async function onRequestPost({ request, env }) {
     }
 
     const body = await request.json().catch(() => ({}));
-    await ensureSchema(env);
 
     if (body.action === "archive_now") {
       if (!isAuthorized(request, env)) {
@@ -144,28 +141,20 @@ export async function onRequestPost({ request, env }) {
       return jsonResponse({ ok: true, ...result });
     }
 
-    const clean = (v, n) => String(v || "").replace(/[\r\n\t]/g, " ").trim().slice(0, n);
-    const rawType = String(body.event_type || "");
-    const eventType = /^[a-z0-9_]{1,40}$/i.test(rawType) ? rawType : "visit";
-    const itemName = clean(body.item_name, 200);
+    const eventType = String(body.event_type || "visit").slice(0, 40);
+    const itemName = String(body.item_name || "").slice(0, 140);
     const country = String(request.cf?.country || "XX").slice(0, 8);
     const device = detectDevice(ua);
-    const visitorId = resolveVisitorId(request, body.visitor_id);
-    const sessionId = clean(body.session_id, 24) || null;
-    const source = clean(body.source, 60) || null;
-    const deviceDetail = clean(body.device_detail, 60) || null;
     const id = `v-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
 
     await env.DB.prepare(`
-      INSERT INTO visitor_logs (id, timestamp, event_type, item_name, country, device, visitor_id, session_id, source, device_detail)
-      VALUES (?1, datetime('now'), ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)
-    `).bind(id, eventType, itemName, country, device, visitorId, sessionId, source, deviceDetail).run();
+      INSERT INTO visitor_logs (id, timestamp, event_type, item_name, country, device)
+      VALUES (?1, datetime('now'), ?2, ?3, ?4, ?5)
+    `).bind(id, eventType, itemName, country, device).run();
 
     await archiveAndPurgeOldLogs(env, false).catch(() => {});
 
-    const headers = { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" };
-    if (visitorId) headers["Set-Cookie"] = vidCookie(visitorId);
-    return new Response(JSON.stringify({ ok: true }), { status: 200, headers });
+    return jsonResponse({ ok: true });
   } catch (err) {
     return jsonResponse({ ok: false, error: err.message || "Activity log error" }, 500);
   }
@@ -177,12 +166,11 @@ export async function onRequestGet({ request, env }) {
   }
 
   try {
-    await ensureSchema(env);
     await archiveAndPurgeOldLogs(env, false).catch(() => {});
 
-    const [recentRes, topArtRes, countryRes, identRes] = await Promise.all([
-      env.DB.prepare(`
-        SELECT id, timestamp, event_type, item_name, country, device, visitor_id, session_id, source, device_detail
+    const [recentRes, topArtRes, countryRes] = await Promise.all([
+     env.DB.prepare(`
+        SELECT id, timestamp, event_type, item_name, country, device
         FROM visitor_logs
         WHERE timestamp >= datetime('now', '-30 days')
         ORDER BY timestamp DESC
@@ -202,12 +190,6 @@ export async function onRequestGet({ request, env }) {
         GROUP BY country
         ORDER BY count DESC
         LIMIT 5
-      `).all(),
-      env.DB.prepare(`
-        SELECT visitor_id, name, email, source
-        FROM visitor_identities
-        ORDER BY updated_at DESC
-        LIMIT 2000
       `).all()
     ]);
 
@@ -215,8 +197,7 @@ export async function onRequestGet({ request, env }) {
       ok: true,
       logs: recentRes.results || [],
       topArtworks: topArtRes.results || [],
-      topCountries: countryRes.results || [],
-      identities: identRes.results || []
+      topCountries: countryRes.results || []
     });
   } catch (err) {
     return jsonResponse({ ok: false, error: err.message || "Failed to load visitor logs" }, 500);

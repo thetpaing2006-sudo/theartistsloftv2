@@ -3,9 +3,6 @@
  * 1) Saves every inquiry into D1 (so it shows in the admin "Inquiries" inbox)
  * 2) Also emails via Web3Forms (key stays hidden on the server)
  */
-import { ensureSchema } from "./_schema.js";
-import { resolveVisitorId } from "./_visitor.js";
-
 const json = (obj, status = 200) =>
   new Response(JSON.stringify(obj), { status, headers: { "Content-Type": "application/json" } });
 
@@ -60,30 +57,10 @@ export async function onRequestPost(context) {
     if (db) {
       try {
         await ensureTable(db);
-        const visitorId = resolveVisitorId(request, body.visitor_id);
-        let r;
-        try {
-          await ensureSchema(env);
-          r = await db
-            .prepare("INSERT INTO inquiries (name, email, message, visitor_id) VALUES (?, ?, ?, ?)")
-            .bind(name, email, message, visitorId)
-            .run();
-        } catch (e) {
-          // Never lose an inquiry: fall back to the original insert.
-          r = await db
-            .prepare("INSERT INTO inquiries (name, email, message) VALUES (?, ?, ?)")
-            .bind(name, email, message)
-            .run();
-        }
-        if (visitorId) {
-          // Remember who this device belongs to, so the Visitors tab can show a name.
-          await db.prepare(
-            `INSERT INTO visitor_identities (visitor_id, name, email, source, updated_at)
-             VALUES (?1, ?2, ?3, 'inquiry', datetime('now'))
-             ON CONFLICT(visitor_id) DO UPDATE SET name = excluded.name, email = excluded.email,
-               source = 'inquiry', updated_at = datetime('now')`
-          ).bind(visitorId, name, email).run().catch(() => {});
-        }
+        const r = await db
+          .prepare("INSERT INTO inquiries (name, email, message) VALUES (?, ?, ?)")
+          .bind(name, email, message)
+          .run();
         savedId = r.meta && r.meta.last_row_id;
       } catch (e) {
         console.error("Inquiry D1 save failed:", e && e.message);

@@ -701,7 +701,6 @@ z-index: 12;
  color: #E6A49E;
  }
  </style>
-<link rel="stylesheet" href="guestbook.css">
 </head>
 <body class="bg-[#F3EFE6] dark:bg-[#12110F] text-[#26231F] dark:text-[#EDE7DA] font-sans antialiased flex flex-col min-h-screen selection:bg-[#9C8265]/25 selection:text-[#26231F] dark:selection:text-[#EDE7DA]">
  <div id="theme-crossfade-veil" aria-hidden="true"></div>
@@ -1418,9 +1417,6 @@ z-index: 12;
  <button type="button" onclick="switchAdminTab('inquiries')" id="admin-tab-btn-inquiries" class="admin-tab-btn px-4 py-2 rounded-full text-xs uppercase tracking-[0.16em] font-medium border border-[#A69076]/40 text-[#2C2C2C]/75 dark:text-[#EDE7DA]/75 hover:border-[#2C2C2C]">
  Inquiries <span id="admin-inquiry-unread" class="hidden ml-1 px-1.5 py-0.5 rounded-full bg-red-600 text-white text-[10px] leading-none">0</span>
  </button>
- <button type="button" onclick="switchAdminTab('guestbook')" id="admin-tab-btn-guestbook" class="admin-tab-btn px-4 py-2 rounded-full text-xs uppercase tracking-[0.16em] font-medium border border-[#A69076]/40 text-[#2C2C2C]/75 dark:text-[#EDE7DA]/75 hover:border-[#2C2C2C]">
- Guest Book <span id="admin-gb-pending" class="hidden ml-1 px-1.5 py-0.5 rounded-full bg-red-600 text-white text-[10px] leading-none">0</span>
- </button>
  <button type="button" onclick="switchAdminTab('visitors')" id="admin-tab-btn-visitors" class="admin-tab-btn px-4 py-2 rounded-full text-xs uppercase tracking-[0.16em] font-medium border border-[#A69076]/40 text-[#2C2C2C]/75 dark:text-[#EDE7DA]/75 hover:border-[#2C2C2C]">
  Visitors (30d)
  </button>
@@ -2005,27 +2001,6 @@ z-index: 12;
  </div>
  </div>
 
- <div id="admin-panel-guestbook" class="hidden space-y-5">
- <div class="bg-white dark:bg-[#141210] p-6 rounded-2xl border border-[#A69076]/25 shadow-sm">
- <div class="flex flex-wrap items-center justify-between gap-3 mb-5">
- <div>
- <h4 class="font-serif text-xl">Guest Book</h4>
- <p class="text-xs text-[#2C2C2C]/60 dark:text-[#EDE7DA]/60">Approve notes before they appear in the book. Private notes stay hidden from other visitors.</p>
- </div>
- <div class="flex flex-wrap gap-2">
- <select id="admin-gb-filter" onchange="loadGuestbookAdmin()" class="px-3 py-2 rounded-xl border border-[#A69076]/40 bg-transparent text-xs">
- <option value="all">All notes</option>
- <option value="pending">Pending</option>
- <option value="approved">Approved</option>
- <option value="hidden">Hidden</option>
- </select>
- <button type="button" onclick="loadGuestbookAdmin()" class="px-4 py-2 rounded-xl border border-[#A69076] dark:border-[#D4B483]/50 hover:bg-[#A69076] hover:text-white text-xs uppercase tracking-wider transition-colors">Refresh</button>
- </div>
- </div>
- <div id="admin-gb-list" class="space-y-2 max-h-[520px] overflow-y-auto pr-1"></div>
- </div>
- </div>
-
  <div id="admin-panel-logs" class="hidden space-y-5">
  <div class="bg-white dark:bg-[#141210] p-6 rounded-2xl border border-[#A69076]/25 shadow-sm">
  <div class="flex flex-wrap items-center justify-between gap-3 mb-5">
@@ -2056,7 +2031,6 @@ z-index: 12;
     <div class="max-w-screen-xl mx-auto flex flex-col sm:flex-row justify-between items-center gap-3 text-xs uppercase tracking-[0.22em] text-[#26231F]/60 dark:text-[#EDE7DA]/60">
       <span class="select-none transition-colors">&copy; <span id="footer-year">2026</span> The Artist's Loft</span>
       <span>Curated Myanmar Fine Art Gallery</span>
-      <button type="button" onclick="window.GuestBook&&GuestBook.open()" class="uppercase tracking-[0.22em] hover:text-[#9C8265] dark:hover:text-[#D4B483] underline-offset-4 hover:underline transition-colors">Guest Book</button>
       <span id="visitor-counter-badge" class="text-[11px] tracking-[0.2em] text-[#9C8265] dark:text-[#D4B483]">Visits: —</span>
     </div>
   </footer>
@@ -2660,7 +2634,6 @@ async function syncBackdropFromGallery() {
  }
 
  function getOrCreateUniqueDeviceId() {
- if (window.__vid) return window.__vid;
  try {
  let id = localStorage.getItem(UNIQUE_DEVICE_ID_KEY);
  if (!id) {
@@ -2669,21 +2642,8 @@ async function syncBackdropFromGallery() {
  }
  return id;
  } catch (e) {
- window.__memId = window.__memId || ('DEV-' + Math.random().toString(36).substring(2, 8).toUpperCase()); return window.__memId;
+ return 'DEV-GUEST';
  }
- }
-
- async function syncVisitorId() {
- try {
- let local = '';
- try { local = localStorage.getItem(UNIQUE_DEVICE_ID_KEY) || ''; } catch (e) {}
- const res = await fetch('/api/me?vid=' + encodeURIComponent(local), { cache: 'no-store', credentials: 'same-origin' });
- const data = await res.json();
- if (data && data.visitor_id) {
- window.__vid = data.visitor_id;
- try { localStorage.setItem(UNIQUE_DEVICE_ID_KEY, data.visitor_id); } catch (e) {}
- }
- } catch (e) {}
  }
 
  function getOrCreateSessionId() {
@@ -2771,9 +2731,6 @@ async function syncBackdropFromGallery() {
  }
 
  function parseVisitorMetadataFromRow(row) {
- if (row && row.visitor_id) {
- return { cleanItem: String(row.item_name || '-'), visitorId: row.visitor_id, source: row.source || 'Direct', deviceDetail: row.device_detail || row.device || 'Desktop' };
- }
  const raw = String(row?.item_name || '');
  const metaMatch = raw.match(/^(.*?)\s*\|\|\s*V:([^|]+)\s*\|\s*SRC:([^|]+)\s*\|\s*DEV:(.+)$/);
  if (metaMatch) {
@@ -3086,15 +3043,11 @@ async function syncBackdropFromGallery() {
  const sessionId = getOrCreateSessionId();
  const devInfo = detectDetailedDeviceInfo();
  const source = detectTrafficSource();
- const plainItem = `${itemName || '-'}${memberTag}`.slice(0, 200);
+ const packedItem = `${itemName || '-'}${memberTag} || V:${visitorId} (${sessionId}) | SRC:${source} | DEV:${devInfo.detail}`;
 
  const payload = JSON.stringify({
  event_type: eventType,
- item_name: plainItem,
- visitor_id: visitorId,
- session_id: sessionId,
- source: source,
- device_detail: devInfo.detail,
+ item_name: packedItem,
  device: devInfo.category
  });
  if (navigator.sendBeacon) {
@@ -5153,7 +5106,7 @@ function openWallPreviewById(id) {
  // ==================== ADMIN CONSOLE LOGIC (CLOUDFLARE D1 + R2) ====================
  function switchAdminTab(tabName) {
  playSoftGalleryChime('select');
- ['artworks', 'artists', 'gallery', 'experience', 'backdrop', 'audio', 'salon', 'inquiries', 'guestbook', 'visitors', 'logs'].forEach(t => {
+ ['artworks', 'artists', 'gallery', 'experience', 'backdrop', 'audio', 'salon', 'inquiries', 'visitors', 'logs'].forEach(t => {
  const panel = document.getElementById('admin-panel-' + t);
  const btn = document.getElementById('admin-tab-btn-' + t);
  const isSelected = t === tabName;
@@ -5171,7 +5124,6 @@ function openWallPreviewById(id) {
  if (tabName === 'salon') { renderAdminSalonManager(); loadSalonAdminData(); }
  if (tabName === 'artists') renderAdminArtistsList();
  if (tabName === 'inquiries') loadInquiries();
- if (tabName === 'guestbook' && window.loadGuestbookAdmin) window.loadGuestbookAdmin();
  if (tabName === 'visitors') loadVisitorActivityFromCloud();
  if (tabName === 'logs') {
  loadEditLogsFromCloud();
@@ -5880,8 +5832,7 @@ function openWallPreviewById(id) {
  visitorActivityData = {
  logs: data.logs || [],
  topArtworks: data.topArtworks || [],
- topCountries: data.topCountries || [],
- identities: data.identities || []
+ topCountries: data.topCountries || []
  };
  } catch (err) {
  if (listEl) {
@@ -5914,10 +5865,9 @@ function openWallPreviewById(id) {
  country: r.country || 'XX',
  lastSeen: r.timestamp,
  artworks: new Set(),
- memberLabel: '', rows: [], identity: visitorIdentityFor(baseVid)
+ memberLabel: ''
  };
  existing.events += 1;
- existing.rows.push(r);
  if (!existing.lastSeen || new Date(r.timestamp) > new Date(existing.lastSeen)) {
  existing.lastSeen = r.timestamp;
  existing.source = r._meta.source || existing.source;
@@ -6097,38 +6047,9 @@ function openWallPreviewById(id) {
  if (typeof playSoftGalleryChime === 'function') playSoftGalleryChime('select');
  }
 
- function visitorIdentityFor(id) {
- if (!visitorActivityData.__idMap) {
- visitorActivityData.__idMap = new Map((visitorActivityData.identities || []).map(x => [x.visitor_id, x]));
- }
- return visitorActivityData.__idMap.get(id) || null;
- }
-
- function toggleVisitorTimeline(idx) {
- const box = document.getElementById('uv-timeline-' + idx);
- if (!box) return;
- if (!box.classList.contains('hidden')) { box.classList.add('hidden'); return; }
- const v = (window.__uvList || [])[idx];
- if (!v) return;
- const rows = (v.rows || []).slice().sort((a, b) => new Date(a.timestamp) - new Date(b.timestamp));
- const groups = [];
- rows.forEach(r => {
- const m = String((r._meta && r._meta.visitorId) || '').match(/\((S-[^)]+)\)/);
- const sid = r.session_id || (m ? m[1] : '-');
- let g = groups[groups.length - 1];
- if (!g || g.sid !== sid) { g = { sid, rows: [] }; groups.push(g); }
- g.rows.push(r);
- });
- box.innerHTML = groups.map(g => `<div class="mb-2"><div class="text-[10px] uppercase tracking-wider opacity-60 mb-1">Session ${escapeHTML(g.sid)}</div>` +
- g.rows.map(r => `<div class="flex gap-2 py-0.5"><span class="opacity-60 flex-shrink-0">${escapeHTML(formatMyanmarTime(r.timestamp))}</span><span class="px-1.5 rounded bg-[#9C8265]/15 text-[10px] flex-shrink-0">${escapeHTML(r.event_type)}</span><span class="min-w-0 break-words">${escapeHTML(String((r._meta && r._meta.cleanItem) || '-').split('|')[0].trim())}</span></div>`).join('') +
- '</div>').join('');
- box.classList.remove('hidden');
- }
-
  function renderUniqueVisitorsList(visitors) {
  const container = document.getElementById('unique-visitors-list-container');
  if (!container) return;
- window.__uvList = visitors || [];
  if (!visitors || visitors.length === 0) {
  container.innerHTML = `<p class="text-xs opacity-60 py-3 text-center">No unique visitor records in the last 30 days.</p>`;
  return;
@@ -6141,17 +6062,12 @@ function openWallPreviewById(id) {
  const memberBadge = v.memberLabel
  ? `<span class="px-2 py-0.5 rounded-full text-[10px] bg-amber-500/20 text-amber-800 dark:text-amber-200 font-medium">${escapeHTML(v.memberLabel)}</span>`
  : '';
- const identityBadge = v.identity && v.identity.name
- ? `<span class="px-2 py-0.5 rounded-full text-[10px] bg-sky-500/15 text-sky-800 dark:text-sky-200 font-medium">${escapeHTML(v.identity.name)}${v.identity.email ? ' • ' + escapeHTML(v.identity.email) : ''} (${escapeHTML(v.identity.source || 'known')})</span>`
- : '';
  return `
- <div class="p-3 rounded-xl bg-white dark:bg-[#1B1916] border border-[#A69076]/20 text-xs">
- <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+ <div class="p-3 rounded-xl bg-white dark:bg-[#1B1916] border border-[#A69076]/20 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
  <div class="min-w-0">
  <div class="flex flex-wrap items-center gap-1.5">
  <span class="font-semibold text-[#9C8265] dark:text-[#D4B483]">#${idx + 1}</span>
  <span class="px-2 py-0.5 rounded font-mono text-[11px] bg-[#2C2C2C]/10 dark:bg-[#EDE7DA]/10 font-medium">${escapeHTML(v.id)}</span>
- ${identityBadge}
  ${memberBadge}
  <span class="px-2 py-0.5 rounded text-[10px] bg-emerald-500/15 text-emerald-700 dark:text-emerald-300">via ${escapeHTML(v.source)}</span>
  <span class="opacity-70">[${escapeHTML(v.country)} • ${escapeHTML(v.deviceDetail)}]</span>
@@ -6159,12 +6075,7 @@ function openWallPreviewById(id) {
  </div>
  ${viewedHtml}
  </div>
- <div class="flex items-center gap-3 flex-shrink-0">
- <span class="text-[11px] opacity-65 font-medium">Last: ${escapeHTML(formatMyanmarTime(v.lastSeen))}</span>
- <button type="button" onclick="toggleVisitorTimeline(${idx})" class="px-3 py-1 rounded-lg border border-[#A69076]/50 text-[11px] hover:bg-[#A69076] hover:text-white transition-colors">Timeline</button>
- </div>
- </div>
- <div id="uv-timeline-${idx}" class="hidden mt-3 pt-3 border-t border-[#A69076]/20 max-h-64 overflow-y-auto"></div>
+ <span class="text-[11px] opacity-65 font-medium flex-shrink-0">Last: ${escapeHTML(formatMyanmarTime(v.lastSeen))}</span>
  </div>
  `;
  }).join('');
@@ -6339,7 +6250,7 @@ function openWallPreviewById(id) {
  const res = await fetch(API_ENDPOINTS.contact, {
  method: 'POST',
  headers: { 'Content-Type': 'application/json' },
- body: JSON.stringify({ name, email, message, botcheck, visitor_id: getOrCreateUniqueDeviceId() })
+ body: JSON.stringify({ name, email, message, botcheck })
  });
  const data = await res.json();
 
@@ -7509,7 +7420,6 @@ function openWallPreviewById(id) {
  bindFirstInteractionAudioUnlock();
  startAmbientSoundscape();
  initVisitorCounter();
- syncVisitorId();
  trackVisitorEvent('page_view', 'home');
  loadCloudGallery(true);
  if (hasSalonResetParam) {
@@ -7654,6 +7564,5 @@ window.globalReactionsMap = window.globalReactionsMap || {};
  </script>
  </script>
  
-<script src="guestbook.js" defer></script>
 </body>
 </html>
