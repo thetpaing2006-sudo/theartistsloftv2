@@ -95,6 +95,7 @@ async function handle(context) {
     const row = await db.prepare("SELECT id, name, email, message FROM inquiries WHERE id = ?").bind(id).first();
     if (!row) return json({ ok: false, message: "Inquiry not found." }, 404);
 
+  let rawText = "";
     let result;
     try {
       const r = await fetch(env.APPS_SCRIPT_URL, {
@@ -110,9 +111,14 @@ async function handle(context) {
           original: row.message
         })
       });
-      result = await r.json();
+      rawText = await r.text();
+      result = JSON.parse(rawText);
     } catch (e) {
-      return json({ ok: false, message: "Could not reach the mail service." }, 502);
+      return json({
+        ok: false,
+        message: "Could not reach the mail service.",
+        detail: rawText ? rawText.slice(0, 300) : String(e && e.message ? e.message : e)
+      }, 502);
     }
 
     if (!result || !result.ok) {
